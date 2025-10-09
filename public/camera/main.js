@@ -2,79 +2,150 @@ const video = document.getElementById('video');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const btn = document.getElementById('enable');
+const btnCapture = document.getElementById('capture');
+const btnRetake = document.getElementById('retake');
 const shiftEl = document.getElementById('shift');
 const scanEl = document.getElementById('scan');
 
-let running = false;
+let running = false; // preview loop running
 let stream;
+// Offscreen buffer for fast slice-based effects
+const buf = document.createElement('canvas');
+const bctx = buf.getContext('2d');
 
 btn.addEventListener('click', async () => {
-  if (running) return;
+  if (stream) return; // already enabled
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
     video.srcObject = stream;
     await video.play();
     running = true;
-    draw();
+    previewLoop();
   } catch (e) {
     alert('Failed to start camera. Please allow camera permission.');
     console.error(e);
   }
 });
 
-function draw() {
+// Capture current frame and apply a single glitch transform
+btnCapture?.addEventListener('click', () => {
+  if (!stream) return;
+  if (running) {
+    running = false; // pause preview
+  }
+  const w = canvas.width, h = canvas.height;
+  // Draw current frame into buffer with cover scaling
+  const vw = video.videoWidth || w;
+  const vh = video.videoHeight || h;
+  const s = Math.max(w / vw, h / vh);
+  const dw = vw * s, dh = vh * s;
+  const dx = (w - dw) / 2, dy = (h - dh) / 2;
+  buf.width = w; buf.height = h;
+  bctx.clearRect(0, 0, w, h);
+  bctx.drawImage(video, dx, dy, dw, dh);
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(buf, 0, 0);
+  // Apply single glitch now based on sliders
+  applyGlitch(canvas);
+  if (btnRetake) btnRetake.disabled = false;
+});
+
+// Retake: resume live non-glitched preview
+btnRetake?.addEventListener('click', () => {
+  if (!stream) return;
+  if (!running) {
+    running = true;
+    previewLoop();
+  }
+  if (btnRetake) btnRetake.disabled = true;
+});
+
+// Stronger glitch: horizontal block displacement + RGB jitter + scanlines (single shot)
+function applyGlitch(dstCanvas) {
+  const w = dstCanvas.width;
+  const h = dstCanvas.height;
+  // Snapshot current canvas into buffer
+  buf.width = w; buf.height = h;
+  bctx.drawImage(dstCanvas, 0, 0);
+
+  // Clear and rebuild with slices
+  ctx.clearRect(0, 0, w, h);
+
+  // Controls
+  const shift = Number(shiftEl.value) || 0; // 0..8 typical
+  const scan = Number(scanEl.value) || 0;   // 0..0.5
+
+  // Parameters derived from sliders
+  const maxShift = Math.max(8, Math.floor(w * (0.08 + shift * 0.01)));
+  const blockMin = 6;
+  const blockMax = Math.max(20, Math.floor(20 + shift * 8));
+  const rgbJitter = Math.floor(2 + shift * 2);
+
+  for (let y = 0; y < h;) {
+    const bh = Math.min(h - y, randInt(blockMin, blockMax));
+    const dxSlice = randInt(-maxShift, maxShift);
+
+    // Base slice
+    ctx.drawImage(buf, 0, y, w, bh, dxSlice, y, w, bh);
+
+    // RGB jitter overlays
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.filter = 'opacity(0.5)';
+    const rdx = dxSlice + randInt(-rgbJitter, rgbJitter);
+    const gdx = dxSlice + randInt(-rgbJitter, rgbJitter);
+    const bdx = dxSlice + randInt(-rgbJitter, rgbJitter);
+    drawTinted(ctx, buf, 0, y, w, bh, rdx, y, w, bh, 'red');
+    drawTinted(ctx, buf, 0, y, w, bh, gdx, y, w, bh, 'green');
+    drawTinted(ctx, buf, 0, y, w, bh, bdx, y, w, bh, 'blue');
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'source-over';
+
+    // Scanline shading
+    if (((y >> 1) & 1) === 0 && scan > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${(0.18 * scan).toFixed(3)})`;
+      ctx.fillRect(0, y, w, bh);
+    }
+
+    y += bh;
+  }
+}
+
+function previewLoop() {
   if (!running) return;
   const w = canvas.width;
   const h = canvas.height;
-  ctx.drawImage(video, 0, 0, w, h);
 
-  const img = ctx.getImageData(0, 0, w, h);
-  const data = img.data;
+  // Draw the live frame onto offscreen buffer (cover)
+  buf.width = w; buf.height = h;
+  // cover scaling to maintain aspect while filling canvas
+  const vw = video.videoWidth || w;
+  const vh = video.videoHeight || h;
+  const s = Math.max(w / vw, h / vh);
+  const dw = vw * s, dh = vh * s;
+  const dx = (w - dw) / 2, dy = (h - dh) / 2;
+  bctx.clearRect(0, 0, w, h);
+  bctx.drawImage(video, dx, dy, dw, dh);
 
-  const shift = Number(shiftEl.value) | 0; // pixels
-  const scan = Number(scanEl.value); // 0..0.5
+  // Clear destination and draw the non-glitched frame
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(buf, 0, 0);
 
-  // RGB channel shift (simple horizontal offset)
-  // Create copies per channel
-  const r = new Uint8ClampedArray(data.length / 4);
-  const g = new Uint8ClampedArray(data.length / 4);
-  const b = new Uint8ClampedArray(data.length / 4);
+  requestAnimationFrame(previewLoop);
+}
 
-  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    r[p] = data[i];
-    g[p] = data[i + 1];
-    b[p] = data[i + 2];
-  }
+// Utilities
+function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
 
-  // helper to write pixel with boundary checks
-  function setPix(x, y, rr, gg, bb, aa) {
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    const idx = (y * w + x) * 4;
-    data[idx] = rr;
-    data[idx + 1] = gg;
-    data[idx + 2] = bb;
-    data[idx + 3] = aa;
-  }
-
-  // Composite channels with offsets
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = y * w + x;
-      const rs = x - shift; // red pushed left
-      const gs = x;
-      const bs = x + shift; // blue pushed right
-      const rIdx = y * w + Math.max(0, Math.min(w - 1, rs));
-      const gIdx = y * w + gs;
-      const bIdx = y * w + Math.max(0, Math.min(w - 1, bs));
-      const rr = r[rIdx];
-      const gg = g[gIdx];
-      const bb = b[bIdx];
-      // Apply scanline darkening per row
-      const dark = 1 - (scan * ((y % 2) ? 1 : 0));
-      setPix(x, y, (rr * dark) | 0, (gg * dark) | 0, (bb * dark) | 0, 255);
-    }
-  }
-
-  ctx.putImageData(img, 0, 0);
-  requestAnimationFrame(draw);
+// Draw a tinted source region using CSS filters and composite ops
+function drawTinted(dstCtx, srcCanvas, sx, sy, sw, sh, dx, dy, dw, dh, color) {
+  // Use an intermediate step with multiply + color fill for efficiency
+  // 1) draw slice
+  dstCtx.drawImage(srcCanvas, sx, sy, sw, sh, dx, dy, dw, dh);
+  // 2) overlay color with multiply to emphasize channel
+  dstCtx.globalCompositeOperation = 'multiply';
+  const colMap = { red: 'rgba(255,0,0,0.6)', green: 'rgba(0,255,0,0.6)', blue: 'rgba(0,0,255,0.6)' };
+  dstCtx.fillStyle = colMap[color] || 'rgba(255,255,255,0.5)';
+  dstCtx.fillRect(dx, dy, dw, dh);
+  // 3) return to additive layer for subsequent content
+  dstCtx.globalCompositeOperation = 'lighter';
 }
