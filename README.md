@@ -5,8 +5,6 @@ Web App → WebSocket → TouchDesigner (blow/swipe channels; TD single-port, ta
 브라우저(Web Audio)에서 마이크 바람 세기와 스와이프(회전) 인터렉션을 감지해 Node.js 서버로 전송하고, 이를 TouchDesigner(TD)로 실시간 브로드캐스트하는 경량 웹 앱입니다. 브라우저 간 동기화가 필요한 스와이프(회전) 채널도 별도 WebSocket로 제공합니다.
 
 ## 요약 특징
-
-- 마이크 캡처 및 바람 세기(RMS 기반, 하이패스/캘리브레이션/스무딩)
 - 브라우저 ↔ 서버 WebSocket 채널: 블로잉(`/ws-blow`), 스와이프(`/ws-swipe`)
 - TouchDesigner 전용 WebSocket 포트(`ws://<host>:3030`, 경로 없음)
 - TD로 보내는 모든 메시지는 `{ type, payload }` 형태로 태깅됨 (예: `type: "blow"`, `type: "swipe"`)
@@ -86,7 +84,6 @@ Environment variables (via `.env`):
 - Deadband adds a margin above the baseline to ignore small changes.
 - Gain scales the delta; output is clamped to 0..1 and smoothed with attack/release.
 
- 
 
 ## Security & Permissions
 - Mic access requires user gesture and secure context (localhost is treated as secure).
