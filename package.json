@@ -1,19 +1,29 @@
 {
-  "name": "blow-to-osc",
+  "name": "memloss-ws",
   "version": "1.0.0",
-  "description": "Chrome Web Audio blowing detector -> WebSocket -> OSC to TouchDesigner",
+  "description": "Web App→ WebSocket → TouchDesigner (blow/swipe channels; TD single-port, tagged {type,payload})",
   "main": "server/index.js",
   "type": "module",
   "scripts": {
     "start": "node server/index.js",
     "dev": "nodemon server/index.js"
   },
+  "engines": {
+    "node": ">=18"
+  },
   "keywords": [
     "web-audio",
-    "osc",
-    "touchdesigner",
+    "microphone",
+    "rms",
+    "blowing",
     "websocket",
-    "chrome"
+    "touchdesigner",
+    "express",
+    "node",
+    "chrome",
+    "swipe",
+    "rotation",
+    "browser"
   ],
   "author": "",
   "license": "MIT",
