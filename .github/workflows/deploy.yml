@@ -2,22 +2,34 @@ name: Deploy to EC2 on push
 
 on:
   push:
-    branches: [ "main" ]    # 원하면 다른 브랜치로 변경
-    # paths: [ "backend/**" ]  # 특정 경로 변경시에만 배포하고 싶으면 사용
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Check required secrets
+        run: |
+          [ -n "${{ secrets.EC2_HOST }}" ]    || { echo "❌ EC2_HOST secret missing"; exit 1; }
+          [ -n "${{ secrets.EC2_USER }}" ]    || { echo "❌ EC2_USER secret missing"; exit 1; }
+          [ -n "${{ secrets.EC2_SSH_KEY }}" ] || { echo "❌ EC2_SSH_KEY secret missing"; exit 1; }
+          echo "✅ Secrets available."
+
       - name: Write SSH key
         run: |
           echo "${{ secrets.EC2_SSH_KEY }}" > key.pem
           chmod 600 key.pem
 
       - name: Add host to known_hosts
+        env:
+          HOST: ${{ secrets.EC2_HOST }}
         run: |
+          set -e
           mkdir -p ~/.ssh
-          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
+          echo "Using HOST=${HOST}"
+          # 포트가 22가 아니면 -p <PORT> 추가
+          ssh-keyscan -T 5 -t rsa,ecdsa,ed25519 "$HOST" >> ~/.ssh/known_hosts
 
       - name: Run remote deploy script
         env:
@@ -25,4 +37,4 @@ jobs:
           USER: ${{ secrets.EC2_USER }}
           APP_DIR: ${{ secrets.APP_DIR }}
         run: |
-          ssh -i key.pem $USER@$HOST "bash -lc 'cd ${APP_DIR:-/srv/myapp} && ./deploy.sh'"
+          ssh -i key.pem $USER@$HOST "bash -lc 'cd ${APP_DIR:-/home/ubuntu/apps/sphere} && ./deploy.sh'"
